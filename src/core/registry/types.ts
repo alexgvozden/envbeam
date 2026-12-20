@@ -55,7 +55,7 @@ export const projectEntrySchema = z.object({
   /** Sync target configuration (for snapshots). */
   syncTarget: z
     .object({
-      target: z.enum(['syncthing', 's3', 'local-folder']).optional(),
+      target: z.enum(['syncthing', 's3', 'r2', 'local-folder']).optional(),
       bucket: z.string().optional(),
       prefix: z.string().optional(),
       region: z.string().optional(),

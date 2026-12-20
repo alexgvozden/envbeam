@@ -300,6 +300,17 @@ export const TOOLS: Record<string, ToolDef> = {
     checkArgs: ['--version'],
     url: 'https://rustup.rs/',
   },
+  wrangler: {
+    command: 'wrangler',
+    name: 'Wrangler (Cloudflare CLI)',
+    installCommands: {
+      win32: 'npm install -g wrangler',
+      darwin: 'npm install -g wrangler',
+      linux: 'npm install -g wrangler',
+    },
+    checkArgs: ['--version'],
+    url: 'https://developers.cloudflare.com/workers/wrangler/',
+  },
 };
 
 function getPlatform(): 'win32' | 'darwin' | 'linux' {

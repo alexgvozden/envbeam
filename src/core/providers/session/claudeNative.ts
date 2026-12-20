@@ -211,8 +211,11 @@ export class ClaudeNativeProvider implements SessionProvider {
     const syncConfig: SyncConfig | undefined = ctx.config.session?.sync ?? ctx.config.database?.sync;
     if (!syncConfig) return null;
 
-    // Ensure S3 credentials are available
-    if (syncConfig.target === 's3' && !process.env.ENVBEAM_S3_ACCESS_KEY) {
+    // Ensure S3-compatible credentials are available (s3 or r2).
+    const isS3Compatible = syncConfig.target === 's3' || syncConfig.target === 'r2';
+    const hasCreds =
+      Boolean(process.env.ENVBEAM_S3_ACCESS_KEY) || Boolean(process.env.ENVBEAM_R2_ACCESS_KEY);
+    if (isS3Compatible && !hasCreds) {
       const globalStorage = await getGlobalStorageConfig(ctx.runner);
       if (globalStorage) injectStorageEnv(globalStorage);
     }

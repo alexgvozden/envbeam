@@ -100,8 +100,11 @@ export async function runResume(ctx: RunContext): Promise<ResumeReport> {
 
   // If we'll bring a container up, self-heal Docker BEFORE preflight — otherwise
   // the daemon check would hard-block here, before container.up() could start it.
+  // The cloudflare container mode deploys via wrangler (no local Docker daemon),
+  // so skip the Docker self-heal for it.
   const willStartContainer = !!active.container && ctx.config.container?.upOnResume !== false;
-  if (!ctx.dryRun && willStartContainer) {
+  const isCloudflare = ctx.config.container?.mode === 'cloudflare';
+  if (!ctx.dryRun && willStartContainer && !isCloudflare) {
     await ensureDockerRunning(ctx.providerCtx('container'));
   }
 

@@ -28,3 +28,6 @@ export function stateDir(): string {
 
 /** Registry file name in S3 bucket. */
 export const REGISTRY_FILE_NAME = 'envbeam-registry.json';
+
+/** Environment registry file name in S3/R2 bucket (sibling of the project registry). */
+export const ENVIRONMENTS_FILE_NAME = 'envbeam-environments.json';

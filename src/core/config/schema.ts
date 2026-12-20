@@ -65,10 +65,18 @@ export const secretsConfigSchema = z
 export const containerConfigSchema = z
   .object({
     mode: z
-      .enum(['devcontainer', 'compose', 'none'])
+      .enum(['devcontainer', 'compose', 'cloudflare', 'none'])
       .describe('Container orchestration mode.'),
     composeFile: z.string().optional().describe('Path to docker-compose file (compose mode).'),
     service: z.string().optional().describe('Primary compose service to bring up.'),
+    wranglerConfig: z
+      .string()
+      .optional()
+      .describe('Path to wrangler.toml/.jsonc (cloudflare mode). Auto-detected if omitted.'),
+    workerName: z
+      .string()
+      .optional()
+      .describe('Cloudflare Worker/container name (cloudflare mode). Defaults to the wrangler config name.'),
     upOnResume: z.boolean().default(true),
     stopOnPause: z.boolean().default(false),
   })
@@ -96,16 +104,20 @@ export const snapshotConfigSchema = z
 export const syncConfigSchema = z
   .object({
     target: z
-      .enum(['syncthing', 's3', 'local-folder'])
+      .enum(['syncthing', 's3', 'r2', 'local-folder'])
       .describe('Where DB snapshots live.'),
     identity: identityRef.optional(),
     path: z
       .string()
       .optional()
       .describe('Folder path for syncthing/local-folder targets.'),
-    bucket: z.string().optional().describe('S3 bucket name (s3 target).'),
+    bucket: z.string().optional().describe('S3/R2 bucket name (s3/r2 targets).'),
     prefix: z.string().optional().describe('Key prefix within the bucket/folder.'),
-    region: z.string().optional().describe('S3 region (s3 target).'),
+    region: z.string().optional().describe('S3 region (s3 target); R2 is always "auto".'),
+    accountId: z
+      .string()
+      .optional()
+      .describe('Cloudflare account id (r2 target) — used to build the R2 endpoint. Overridden by ENVBEAM_R2_ACCOUNT_ID.'),
     encrypt: z
       .enum(['age', 'gpg'])
       .default('age')
@@ -171,6 +183,48 @@ export const sessionConfigSchema = z
   })
   .strict();
 
+/** Cloudflare-specific knobs for the environments target. */
+export const environmentsCloudflareSchema = z
+  .object({
+    accountId: z.string().optional().describe('Cloudflare account id (else CLOUDFLARE_ACCOUNT_ID).'),
+    route: z.string().optional().describe('workers.dev (default) or a custom route/zone.'),
+    instanceType: z
+      .string()
+      .default('standard-2')
+      .describe('Cloudflare container instance type (e.g. dev, standard-1, standard-2).'),
+    sleepAfter: z.string().default('10m').describe('Scale an idle instance to zero after this idle period.'),
+    access: z
+      .object({
+        enabled: z.boolean().default(false),
+        policy: z.string().optional(),
+      })
+      .strict()
+      .optional()
+      .describe('Cloudflare Access protection for the env URL (O2).'),
+  })
+  .strict();
+
+/**
+ * The environments target — "push to Cloudflare, get a whole environment".
+ * Optional; only present when a workspace opts into remote environments.
+ */
+export const environmentsConfigSchema = z
+  .object({
+    provider: z.literal('cloudflare').default('cloudflare').describe('Environment provider (cloudflare only for now).'),
+    cloudflare: environmentsCloudflareSchema.default({}),
+    db: z
+      .enum(['ephemeral-r2', 'd1', 'external-hyperdrive'])
+      .default('ephemeral-r2')
+      .describe('How the env DB is durable: ephemeral container hydrated from R2 (default), D1, or external Postgres via Hyperdrive.'),
+    naming: z.string().optional().describe('Name template, e.g. "pr-{pr}" | "{branch}".'),
+    default: z.string().nullable().default(null).describe('Per-project default env name; a bare `push --target cloudflare` targets it.'),
+    defaultTtl: z.string().default('24h').describe('Self-delete default; every deploy resets the countdown. "never" to opt out.'),
+    staleAfter: z.string().default('7d').describe('Age/idle threshold after which `env list --stale` flags an env.'),
+    autoReap: z.boolean().default(false).describe('Let `env gc` delete stale envs without confirmation.'),
+    maxConcurrent: z.number().int().positive().default(10).describe('Safety cap on simultaneously-registered envs per project.'),
+  })
+  .strict();
+
 export const workspaceConfigSchema = z
   .object({
     version: z.literal(1).describe('Config schema version.'),
@@ -181,6 +235,7 @@ export const workspaceConfigSchema = z
     container: containerConfigSchema.partial().optional(),
     database: databaseConfigSchema.optional(),
     session: sessionConfigSchema.optional(),
+    environments: environmentsConfigSchema.optional(),
   })
   .strict();
 
@@ -192,6 +247,8 @@ export type DatabaseConfig = z.infer<typeof databaseConfigSchema>;
 export type SnapshotConfig = z.infer<typeof snapshotConfigSchema>;
 export type SyncConfig = z.infer<typeof syncConfigSchema>;
 export type SessionConfig = z.infer<typeof sessionConfigSchema>;
+export type EnvironmentsConfig = z.infer<typeof environmentsConfigSchema>;
+export type EnvironmentsCloudflareConfig = z.infer<typeof environmentsCloudflareSchema>;
 
 /** Global config (~/.envbeam/config.yaml): identity definitions, no secrets. */
 export const identityDefSchema = z

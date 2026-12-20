@@ -19,39 +19,63 @@ import {
  * - ENVBEAM_S3_BUCKET: bucket name (overrides config)
  * - ENVBEAM_S3_REGION: region (overrides config)
  */
+/** Resolved connection settings for an S3-compatible target. */
+export interface S3Connection {
+  bucket: string;
+  prefix: string;
+  region?: string;
+  endpoint?: string;
+  profile?: string;
+}
+
 export class S3Target implements SyncTarget {
-  readonly kind = 's3' as const;
-  private readonly bucket: string;
-  private readonly prefix: string;
-  private readonly region?: string;
-  private readonly profile?: string;
-  private readonly endpoint?: string;
+  readonly kind: 's3' | 'r2' = 's3';
+  protected readonly bucket: string;
+  protected readonly prefix: string;
+  protected readonly region?: string;
+  protected readonly profile?: string;
+  protected readonly endpoint?: string;
 
   constructor(cfg: SyncConfig, identityProfile?: string) {
-    // Environment variables take precedence for S3-compatible storage
+    // `resolveConnection` is virtual so subclasses (R2) can supply their own
+    // env-var precedence and endpoint construction. It reads only cfg + env,
+    // never subclass instance state, so calling it from the constructor is safe.
+    const conn = this.resolveConnection(cfg, identityProfile);
+    this.bucket = conn.bucket;
+    this.prefix = conn.prefix;
+    this.region = conn.region;
+    this.endpoint = conn.endpoint;
+    this.profile = conn.profile;
+  }
+
+  /** Resolve bucket/prefix/region/endpoint/profile. Env wins over config. */
+  protected resolveConnection(cfg: SyncConfig, identityProfile?: string): S3Connection {
     const envBucket = process.env.ENVBEAM_S3_BUCKET;
     const envEndpoint = process.env.ENVBEAM_S3_ENDPOINT;
     const envRegion = process.env.ENVBEAM_S3_REGION;
 
-    this.bucket = envBucket ?? cfg.bucket ?? '';
-    if (!this.bucket) {
+    const bucket = envBucket ?? cfg.bucket ?? '';
+    if (!bucket) {
       throw new EnvbeamError('sync.target s3 requires sync.bucket or ENVBEAM_S3_BUCKET.', { exitCode: 2 });
     }
-    this.prefix = (cfg.prefix ?? '').replace(/^\/+|\/+$/g, '');
-    this.region = envRegion ?? cfg.region;
-    this.endpoint = envEndpoint;
-    this.profile = identityProfile;
+    return {
+      bucket,
+      prefix: (cfg.prefix ?? '').replace(/^\/+|\/+$/g, ''),
+      region: envRegion ?? cfg.region,
+      endpoint: envEndpoint,
+      profile: identityProfile,
+    };
   }
 
-  private key(name: string): string {
+  protected key(name: string): string {
     return this.prefix ? `${this.prefix}/${name}` : name;
   }
 
-  private uri(name: string): string {
+  protected uri(name: string): string {
     return `s3://${this.bucket}/${this.key(name)}`;
   }
 
-  private baseArgs(): string[] {
+  protected baseArgs(): string[] {
     const args: string[] = [];
     if (this.endpoint) args.push('--endpoint-url', this.endpoint);
     if (this.region) args.push('--region', this.region);
@@ -60,7 +84,7 @@ export class S3Target implements SyncTarget {
   }
 
   /** Environment variables for AWS CLI (credentials from ENVBEAM_S3_* vars). */
-  private awsEnv(): Record<string, string> | undefined {
+  protected awsEnv(): Record<string, string> | undefined {
     const accessKey = process.env.ENVBEAM_S3_ACCESS_KEY;
     const secretKey = process.env.ENVBEAM_S3_SECRET_KEY;
     if (accessKey && secretKey) {

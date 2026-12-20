@@ -10,6 +10,8 @@ import { computeGaps, applyGaps } from '../core/config/gaps.js';
 import { buildRunContext } from '../core/pipeline/context.js';
 import { runPreflight, type PreflightReport } from '../core/pipeline/preflight.js';
 import { makeLogger, makePrompter, runCommand, type GlobalCliOptions } from './shared.js';
+import { createEnvironmentRegistryStore } from '../core/environments/registry.js';
+import { isExpired } from '../core/util/duration.js';
 
 export interface DoctorOptions extends GlobalCliOptions {
   fix?: boolean;
@@ -46,6 +48,9 @@ export async function doctorCommand(opts: DoctorOptions): Promise<number> {
     printDetection(logger, detection);
     logger.raw('');
 
+    // ---- stale environments (cost governance, §8) ----
+    await printStaleEnvCheck(logger, loaded?.config.workspace);
+
     // ---- fix ----
     if (opts.fix) {
       if (!loaded) {
@@ -76,6 +81,33 @@ export async function doctorCommand(opts: DoctorOptions): Promise<number> {
     logger.success('Environment looks good.');
     return 0;
   });
+}
+
+/**
+ * Warn about stale (past-TTL) environments that are still billing. Best-effort:
+ * silently skips when storage/the environment registry isn't reachable, so
+ * doctor never fails just because environments aren't in use.
+ */
+async function printStaleEnvCheck(logger: Logger, project: string | undefined): Promise<void> {
+  try {
+    const store = await createEnvironmentRegistryStore(new RealCommandRunner());
+    const now = new Date();
+    const envs = (await store.list(project)).filter((e) => e.status !== 'deleted');
+    if (envs.length === 0) return;
+    const stale = envs.filter((e) => isExpired(e.deleteAfter, now));
+    logger.raw(pc.bold('Environments'));
+    logger.raw(pc.dim(`  ${envs.length} environment(s) registered${project ? ` for ${project}` : ''}.`));
+    if (stale.length) {
+      logger.warn(`  ${stale.length} past their TTL deadline and still billing:`);
+      for (const e of stale.slice(0, 5)) {
+        logger.raw(`    ${pc.yellow('⚠')} ${e.name} ${pc.dim(e.cloudflare.url ?? '')}`);
+      }
+      logger.hint('  Reap them: `envbeam env gc --yes` (or `envbeam env delete NAME`).');
+    }
+    logger.raw('');
+  } catch {
+    /* storage/registry not available — environments are optional, skip quietly */
+  }
 }
 
 function printPreflight(logger: Logger, report: PreflightReport): void {

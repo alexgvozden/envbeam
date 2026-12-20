@@ -351,7 +351,7 @@ function renderConfig(a: RenderArgs): string {
       lines.push('    dataOnly: true');
       lines.push('    compress: true');
       lines.push('  sync:');
-      lines.push('    target: local-folder     # local-folder | syncthing | s3');
+      lines.push('    target: local-folder     # local-folder | syncthing | s3 | r2');
       lines.push('    path: ~/envbeam-snapshots');
       lines.push('    keep: 5');
       lines.push('    maxSizeMB: 500');

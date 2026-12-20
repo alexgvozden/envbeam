@@ -178,12 +178,17 @@ export async function buildRunContext(opts: RunContextOptions = {}): Promise<Run
 
   const env = await readExistingDotenv(workspaceRoot, config);
 
-  // Auto-inject global storage config from Doppler if using S3 sync and env vars aren't set
-  if (config.database?.sync?.target === 's3' && !process.env.ENVBEAM_S3_ACCESS_KEY) {
+  // Auto-inject global storage config from Doppler if using an S3-compatible
+  // sync target (s3 or r2) and no credentials are already in the environment.
+  const syncTargetKind = config.database?.sync?.target;
+  const isS3Compatible = syncTargetKind === 's3' || syncTargetKind === 'r2';
+  const hasCreds =
+    Boolean(process.env.ENVBEAM_S3_ACCESS_KEY) || Boolean(process.env.ENVBEAM_R2_ACCESS_KEY);
+  if (isS3Compatible && !hasCreds) {
     const globalStorage = await getGlobalStorageConfig(runner);
     if (globalStorage) {
       injectStorageEnv(globalStorage);
-      logger.debug('Loaded global S3 storage config from Doppler');
+      logger.debug('Loaded global S3-compatible storage config from Doppler');
     }
   }
 

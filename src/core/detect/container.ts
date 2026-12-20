@@ -3,6 +3,7 @@ import YAML from 'yaml';
 import { pathExists, readFileIfExists } from '../util/fs.js';
 import { findFileShallow } from './scan.js';
 import type { DetectedField } from './types.js';
+import { detectCloudflare } from './cloudflare.js';
 
 const COMPOSE_NAMES = [
   'docker-compose.yml',
@@ -87,6 +88,11 @@ export async function parseCompose(file: string): Promise<ParsedCompose | null> 
 }
 
 export async function detectContainer(workspaceRoot: string): Promise<DetectedField[]> {
+  // A wrangler config declaring [[containers]] means the container target is
+  // Cloudflare, not local Docker — it wins over compose/devcontainer detection.
+  const cloudflare = await detectCloudflare(workspaceRoot);
+  if (cloudflare.length) return cloudflare;
+
   const fields: DetectedField[] = [];
   const devcontainerDir = path.join(workspaceRoot, '.devcontainer');
   const hasDevcontainer =

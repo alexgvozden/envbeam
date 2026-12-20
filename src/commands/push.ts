@@ -107,11 +107,37 @@ export interface PushCliOptions extends GlobalCliOptions {
   commit?: boolean;
   stash?: boolean;
   message?: string;
+  /** `--target cloudflare` pushes to a remote environment instead of syncing this machine. */
+  target?: string;
+  /** Environment name for `--target cloudflare` (create-or-update). */
+  env?: string;
+  /** Self-delete TTL for the environment (e.g. 24h, 3d, never). */
+  ttl?: string;
+  /** Container instance type override for the environment. */
+  instanceType?: string;
+  /** Open the env URL publicly (skip Cloudflare Access). */
+  public?: boolean;
+  json?: boolean;
 }
 
 export async function pushCommand(opts: PushCliOptions): Promise<number> {
   const logger = makeLogger(opts);
   const prompter = makePrompter(opts);
+
+  // `push --target cloudflare` is the headline verb for the environments target:
+  // create-or-update a whole remote env from the current dev state (§7).
+  if (opts.target === 'cloudflare') {
+    const { runProvision } = await import('./env/provisionRunner.js');
+    return runCommand(logger, () => runProvision(logger, prompter, opts, 'create-or-update'));
+  }
+  if (opts.target && opts.target !== 'local') {
+    return runCommand(logger, () => {
+      throw new SafetyError(
+        `Unknown push target "${opts.target}".`,
+        'Use --target cloudflare (remote environment) or omit --target (sync this machine).',
+      );
+    });
+  }
 
   return runCommand(logger, async () => {
     const ctx = await buildRunContext({

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { LocalFolderTarget } from '../../src/core/sync/localFolder.js';
 import { S3Target } from '../../src/core/sync/s3.js';
+import { R2Target } from '../../src/core/sync/r2.js';
 import { createSyncTarget, syncTargetTools } from '../../src/core/sync/index.js';
 import { encryptionSuffix, requiredCryptoTools } from '../../src/core/sync/crypto.js';
 import { snapshotName, parseSnapshotName, formatTimestamp, sortByTimestampDesc } from '../../src/core/sync/types.js';
@@ -126,11 +127,116 @@ describe('s3 target', () => {
   });
 });
 
+describe('r2 target', () => {
+  const R2_ENV = [
+    'ENVBEAM_R2_ACCOUNT_ID',
+    'ENVBEAM_R2_BUCKET',
+    'ENVBEAM_R2_ENDPOINT',
+    'ENVBEAM_R2_ACCESS_KEY',
+    'ENVBEAM_R2_SECRET_KEY',
+    'ENVBEAM_S3_ENDPOINT',
+    'ENVBEAM_S3_BUCKET',
+    'ENVBEAM_S3_ACCESS_KEY',
+    'ENVBEAM_S3_SECRET_KEY',
+  ];
+  const saved: Record<string, string | undefined> = {};
+  const clearR2Env = () => {
+    for (const k of R2_ENV) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+  };
+  afterEach(() => {
+    for (const k of R2_ENV) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  it('builds the R2 endpoint from accountId, forces region=auto, and cp uses s3:// scheme', async () => {
+    clearR2Env();
+    const target = new R2Target(
+      syncConfigSchema.parse({ target: 'r2', bucket: 'envs', prefix: 'snaps', accountId: 'abc123' }),
+      'personal',
+    );
+    const ctx = pctx(new FakeRunner({ available: ['aws'] }));
+    const { dir, cleanup } = await tmpDir();
+    cleanups.push(cleanup);
+    const f = path.join(dir, 'd.dump');
+    await fs.writeFile(f, 'x');
+    await target.put(ctx, f, 'keeper__20260201T000000Z__laptop.dump');
+
+    const cp = (ctx.runner as FakeRunner).callsTo('aws').find((c) => c.args.includes('cp'))!;
+    expect(cp.args).toContain('s3://envs/snaps/keeper__20260201T000000Z__laptop.dump');
+    expect(cp.args).toContain('--endpoint-url');
+    expect(cp.args).toContain('https://abc123.r2.cloudflarestorage.com');
+    expect(cp.args).toContain('--region');
+    expect(cp.args).toContain('auto');
+  });
+
+  it('reads R2 credentials from ENVBEAM_R2_* and passes them as AWS creds', async () => {
+    clearR2Env();
+    process.env.ENVBEAM_R2_ACCOUNT_ID = 'acct';
+    process.env.ENVBEAM_R2_ACCESS_KEY = 'AK';
+    process.env.ENVBEAM_R2_SECRET_KEY = 'SK';
+    const target = new R2Target(syncConfigSchema.parse({ target: 'r2', bucket: 'envs' }));
+    const ctx = pctx(new FakeRunner({ available: ['aws'] }));
+    const { dir, cleanup } = await tmpDir();
+    cleanups.push(cleanup);
+    const f = path.join(dir, 'd.dump');
+    await fs.writeFile(f, 'x');
+    await target.put(ctx, f, 'keeper__20260201T000000Z__laptop.dump');
+
+    const cp = (ctx.runner as FakeRunner).callsTo('aws').find((c) => c.args.includes('cp'))!;
+    expect(cp.options.env).toMatchObject({ AWS_ACCESS_KEY_ID: 'AK', AWS_SECRET_ACCESS_KEY: 'SK' });
+  });
+
+  it('env ENVBEAM_R2_ACCOUNT_ID overrides config, and falls back to ENVBEAM_S3_* creds', async () => {
+    clearR2Env();
+    process.env.ENVBEAM_R2_ACCOUNT_ID = 'from-env';
+    process.env.ENVBEAM_S3_ACCESS_KEY = 'SAK';
+    process.env.ENVBEAM_S3_SECRET_KEY = 'SSK';
+    const target = new R2Target(syncConfigSchema.parse({ target: 'r2', bucket: 'envs', accountId: 'from-cfg' }));
+    const ctx = pctx(new FakeRunner({ available: ['aws'] }));
+    const { dir, cleanup } = await tmpDir();
+    cleanups.push(cleanup);
+    const f = path.join(dir, 'd.dump');
+    await fs.writeFile(f, 'x');
+    await target.put(ctx, f, 'keeper__20260201T000000Z__laptop.dump');
+
+    const cp = (ctx.runner as FakeRunner).callsTo('aws').find((c) => c.args.includes('cp'))!;
+    expect(cp.args).toContain('https://from-env.r2.cloudflarestorage.com');
+    expect(cp.options.env).toMatchObject({ AWS_ACCESS_KEY_ID: 'SAK', AWS_SECRET_ACCESS_KEY: 'SSK' });
+  });
+
+  it('requires a bucket and an accountId/endpoint', () => {
+    clearR2Env();
+    expect(() => new R2Target(syncConfigSchema.parse({ target: 'r2' }))).toThrow(/bucket/);
+    expect(() => new R2Target(syncConfigSchema.parse({ target: 'r2', bucket: 'envs' }))).toThrow(/accountId|endpoint/);
+  });
+
+  it('an explicit ENVBEAM_R2_ENDPOINT satisfies the endpoint requirement without accountId', async () => {
+    clearR2Env();
+    process.env.ENVBEAM_R2_ENDPOINT = 'https://custom.example.com';
+    const target = new R2Target(syncConfigSchema.parse({ target: 'r2', bucket: 'envs' }));
+    const ctx = pctx(new FakeRunner({ available: ['aws'] }));
+    const { dir, cleanup } = await tmpDir();
+    cleanups.push(cleanup);
+    const f = path.join(dir, 'd.dump');
+    await fs.writeFile(f, 'x');
+    await target.put(ctx, f, 'keeper__20260201T000000Z__laptop.dump');
+    const cp = (ctx.runner as FakeRunner).callsTo('aws').find((c) => c.args.includes('cp'))!;
+    expect(cp.args).toContain('https://custom.example.com');
+  });
+});
+
 describe('sync factory + crypto helpers', () => {
   it('builds targets by kind and reports required tools', () => {
     expect(createSyncTarget(syncConfigSchema.parse({ target: 'syncthing', path: '/tmp/x' })).kind).toBe('syncthing');
     expect(createSyncTarget(syncConfigSchema.parse({ target: 's3', bucket: 'b' })).kind).toBe('s3');
+    expect(createSyncTarget(syncConfigSchema.parse({ target: 'r2', bucket: 'b', accountId: 'a' })).kind).toBe('r2');
     expect(syncTargetTools(syncConfigSchema.parse({ target: 's3', bucket: 'b' }))).toEqual(['aws']);
+    expect(syncTargetTools(syncConfigSchema.parse({ target: 'r2', bucket: 'b', accountId: 'a' }))).toEqual(['aws']);
     expect(syncTargetTools(syncConfigSchema.parse({ target: 'local-folder', path: '/x' }))).toEqual([]);
   });
 

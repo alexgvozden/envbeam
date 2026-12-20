@@ -14,7 +14,7 @@ describe('built-in registry', () => {
   it('registers every concern and creates providers by name', () => {
     const reg = createBuiltinRegistry();
     expect(reg.list('secrets').sort()).toEqual(['doppler', 'onepassword']);
-    expect(reg.list('container').sort()).toEqual(['compose', 'devcontainer']);
+    expect(reg.list('container').sort()).toEqual(['cloudflare', 'compose', 'devcontainer']);
     expect(reg.list('database').sort()).toEqual(['mysql', 'neo4j', 'postgres']);
     expect(reg.list('session').sort()).toEqual(['claude-native', 'claude-sync', 'none', 'remote-control']);
     expect(reg.create('database', 'postgres').name).toBe('postgres');

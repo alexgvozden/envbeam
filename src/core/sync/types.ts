@@ -18,7 +18,7 @@ export interface SyncTargetStatus {
 
 /** Where DB snapshots live. The user owns this; envbeam has no backend (PRD §10). */
 export interface SyncTarget {
-  readonly kind: 'local-folder' | 'syncthing' | 's3';
+  readonly kind: 'local-folder' | 'syncthing' | 's3' | 'r2';
   /** Verify the sync target is accessible (credentials, bucket exists, path writable). */
   verify(ctx: ProviderContext): Promise<SyncTargetStatus>;
   /** Upload a local file under `name`; returns its ref. */

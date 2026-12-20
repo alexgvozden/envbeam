@@ -4,6 +4,7 @@ import { dopplerProviderFactory } from './secrets/doppler.js';
 import { onePasswordProviderFactory } from './secrets/onepassword.js';
 import { composeProviderFactory } from './container/compose.js';
 import { devcontainerProviderFactory } from './container/devcontainer.js';
+import { cloudflareProviderFactory } from './container/cloudflare.js';
 import { postgresProviderFactory } from './database/postgres.js';
 import { mysqlProviderFactory } from './database/mysql.js';
 import { neo4jProviderFactory } from './database/neo4j.js';
@@ -19,6 +20,7 @@ export const BUILTIN_FACTORIES = [
   onePasswordProviderFactory,
   composeProviderFactory,
   devcontainerProviderFactory,
+  cloudflareProviderFactory,
   postgresProviderFactory,
   mysqlProviderFactory,
   neo4jProviderFactory,

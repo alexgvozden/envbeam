@@ -117,6 +117,7 @@
               "enum": [
                 "devcontainer",
                 "compose",
+                "cloudflare",
                 "none"
               ],
               "description": "Container orchestration mode."
@@ -128,6 +129,14 @@
             "service": {
               "type": "string",
               "description": "Primary compose service to bring up."
+            },
+            "wranglerConfig": {
+              "type": "string",
+              "description": "Path to wrangler.toml/.jsonc (cloudflare mode). Auto-detected if omitted."
+            },
+            "workerName": {
+              "type": "string",
+              "description": "Cloudflare Worker/container name (cloudflare mode). Defaults to the wrangler config name."
             },
             "upOnResume": {
               "type": "boolean",
@@ -239,6 +248,7 @@
                   "enum": [
                     "syncthing",
                     "s3",
+                    "r2",
                     "local-folder"
                   ],
                   "description": "Where DB snapshots live."
@@ -254,7 +264,7 @@
                 },
                 "bucket": {
                   "type": "string",
-                  "description": "S3 bucket name (s3 target)."
+                  "description": "S3/R2 bucket name (s3/r2 targets)."
                 },
                 "prefix": {
                   "type": "string",
@@ -262,7 +272,11 @@
                 },
                 "region": {
                   "type": "string",
-                  "description": "S3 region (s3 target)."
+                  "description": "S3 region (s3 target); R2 is always \"auto\"."
+                },
+                "accountId": {
+                  "type": "string",
+                  "description": "Cloudflare account id (r2 target) — used to build the R2 endpoint. Overridden by ENVBEAM_R2_ACCOUNT_ID."
                 },
                 "encrypt": {
                   "type": "string",
@@ -330,6 +344,7 @@
                   "enum": [
                     "syncthing",
                     "s3",
+                    "r2",
                     "local-folder"
                   ],
                   "description": "Where DB snapshots live."
@@ -345,7 +360,7 @@
                 },
                 "bucket": {
                   "type": "string",
-                  "description": "S3 bucket name (s3 target)."
+                  "description": "S3/R2 bucket name (s3/r2 targets)."
                 },
                 "prefix": {
                   "type": "string",
@@ -353,7 +368,11 @@
                 },
                 "region": {
                   "type": "string",
-                  "description": "S3 region (s3 target)."
+                  "description": "S3 region (s3 target); R2 is always \"auto\"."
+                },
+                "accountId": {
+                  "type": "string",
+                  "description": "Cloudflare account id (r2 target) — used to build the R2 endpoint. Overridden by ENVBEAM_R2_ACCOUNT_ID."
                 },
                 "encrypt": {
                   "type": "string",
@@ -392,6 +411,100 @@
                 "type": "string"
               },
               "description": "Machine name → project path mapping for session path translation, e.g. {\"laptop\": \"/home/user/project\"}."
+            }
+          },
+          "additionalProperties": false
+        },
+        "environments": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "const": "cloudflare",
+              "default": "cloudflare",
+              "description": "Environment provider (cloudflare only for now)."
+            },
+            "cloudflare": {
+              "type": "object",
+              "properties": {
+                "accountId": {
+                  "type": "string",
+                  "description": "Cloudflare account id (else CLOUDFLARE_ACCOUNT_ID)."
+                },
+                "route": {
+                  "type": "string",
+                  "description": "workers.dev (default) or a custom route/zone."
+                },
+                "instanceType": {
+                  "type": "string",
+                  "default": "standard-2",
+                  "description": "Cloudflare container instance type (e.g. dev, standard-1, standard-2)."
+                },
+                "sleepAfter": {
+                  "type": "string",
+                  "default": "10m",
+                  "description": "Scale an idle instance to zero after this idle period."
+                },
+                "access": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "policy": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Cloudflare Access protection for the env URL (O2)."
+                }
+              },
+              "additionalProperties": false,
+              "default": {}
+            },
+            "db": {
+              "type": "string",
+              "enum": [
+                "ephemeral-r2",
+                "d1",
+                "external-hyperdrive"
+              ],
+              "default": "ephemeral-r2",
+              "description": "How the env DB is durable: ephemeral container hydrated from R2 (default), D1, or external Postgres via Hyperdrive."
+            },
+            "naming": {
+              "type": "string",
+              "description": "Name template, e.g. \"pr-{pr}\" | \"{branch}\"."
+            },
+            "default": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null,
+              "description": "Per-project default env name; a bare `push --target cloudflare` targets it."
+            },
+            "defaultTtl": {
+              "type": "string",
+              "default": "24h",
+              "description": "Self-delete default; every deploy resets the countdown. \"never\" to opt out."
+            },
+            "staleAfter": {
+              "type": "string",
+              "default": "7d",
+              "description": "Age/idle threshold after which `env list --stale` flags an env."
+            },
+            "autoReap": {
+              "type": "boolean",
+              "default": false,
+              "description": "Let `env gc` delete stale envs without confirmation."
+            },
+            "maxConcurrent": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 10,
+              "description": "Safety cap on simultaneously-registered envs per project."
             }
           },
           "additionalProperties": false

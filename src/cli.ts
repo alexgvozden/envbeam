@@ -30,6 +30,12 @@ import {
 } from './commands/config.js';
 import { storageSetupCommand, storageStatusCommand } from './commands/storage.js';
 import { sessionSetupCommand, sessionStatusCommand } from './commands/session.js';
+import { envCreateCommand } from './commands/env/create.js';
+import { envUpdateCommand } from './commands/env/update.js';
+import { envListCommand } from './commands/env/list.js';
+import { envStatusCommand } from './commands/env/status.js';
+import { envDeleteCommand } from './commands/env/delete.js';
+import { envGcCommand } from './commands/env/gc.js';
 import type { GlobalCliOptions } from './commands/shared.js';
 
 const require = createRequire(import.meta.url);
@@ -199,6 +205,12 @@ async function main(): Promise<void> {
     .option('--commit', 'commit dirty working changes before pushing')
     .option('--stash', 'stash dirty working changes before pushing')
     .option('-m, --message <msg>', 'commit/stash message')
+    .option('--target <target>', 'push to a remote target (cloudflare) instead of syncing this machine')
+    .option('--env <name>', 'environment name for --target cloudflare (create-or-update)')
+    .option('--ttl <duration>', 'self-delete the environment after this idle period (e.g. 24h, 3d, never)')
+    .option('--instance-type <type>', 'Cloudflare container instance type for the environment')
+    .option('--public', 'expose the environment URL publicly (skip Cloudflare Access)')
+    .option('--json', 'machine-readable output (prints { url } for --target cloudflare)')
     .action(async (opts, cmd) =>
       exit(
         await pushCommand({
@@ -211,6 +223,12 @@ async function main(): Promise<void> {
           commit: opts.commit,
           stash: opts.stash,
           message: opts.message,
+          target: opts.target,
+          env: opts.env,
+          ttl: opts.ttl,
+          instanceType: opts.instanceType,
+          public: opts.public,
+          json: opts.json,
         }),
       ),
     );
@@ -331,6 +349,90 @@ async function main(): Promise<void> {
     .command('status')
     .description('Show session sync configuration')
     .action(async (_opts, cmd) => exit(await sessionStatusCommand(globalOpts(cmd.parent))));
+
+  const env = program
+    .command('env')
+    .description('Manage remote Cloudflare environments (create/update/list/status/delete)');
+  env
+    .command('create [name]')
+    .description('Provision a NEW environment from current dev state (fails if it exists)')
+    .option('--ttl <duration>', 'self-delete after this idle period (e.g. 24h, 3d, never)')
+    .option('--instance-type <type>', 'Cloudflare container instance type')
+    .option('--public', 'expose the URL publicly (skip Cloudflare Access)')
+    .option('--json', 'machine-readable output')
+    .action(async (name, opts, cmd) =>
+      exit(
+        await envCreateCommand(name, {
+          ...globalOpts(cmd.parent),
+          ttl: opts.ttl,
+          instanceType: opts.instanceType,
+          public: opts.public,
+          json: opts.json,
+        }),
+      ),
+    );
+  env
+    .command('update <name>')
+    .description('Redeploy an existing environment with current state')
+    .option('--ttl <duration>', 'reset the self-delete window (e.g. 24h, 3d, never)')
+    .option('--instance-type <type>', 'Cloudflare container instance type')
+    .option('--json', 'machine-readable output')
+    .action(async (name, opts, cmd) =>
+      exit(
+        await envUpdateCommand(name, {
+          ...globalOpts(cmd.parent),
+          ttl: opts.ttl,
+          instanceType: opts.instanceType,
+          json: opts.json,
+        }),
+      ),
+    );
+  env
+    .command('list')
+    .description('List environments with age, status, URL, and stale flag')
+    .option('--stale', 'only environments past their TTL deadline')
+    .option('--all', 'list across all projects, not just this workspace')
+    .option('--json', 'machine-readable output')
+    .action(async (opts, cmd) =>
+      exit(
+        await envListCommand({ ...globalOpts(cmd.parent), stale: opts.stale, all: opts.all, json: opts.json }),
+      ),
+    );
+  env
+    .command('status <name>')
+    .description('Detailed status + URL + TTL for one environment')
+    .option('--json', 'machine-readable output')
+    .action(async (name, opts, cmd) =>
+      exit(await envStatusCommand(name, { ...globalOpts(cmd.parent), json: opts.json })),
+    );
+  env
+    .command('delete <name>')
+    .description('Tear down the Worker/containers, deregister, optionally purge R2 state')
+    .option('--purge-state', 'also delete the environment R2 state prefix')
+    .option('--json', 'machine-readable output')
+    .action(async (name, opts, cmd) =>
+      exit(
+        await envDeleteCommand(name, { ...globalOpts(cmd.parent), purgeState: opts.purgeState, json: opts.json }),
+      ),
+    );
+  env
+    .command('gc')
+    .description('Bulk-prune stale/idle environments (reaps + purges R2 state)')
+    .option('--older-than <duration>', 'reap envs created longer ago than this (e.g. 7d)')
+    .option('--idle <duration>', 'reap envs idle longer than this (e.g. 48h)')
+    .option('--all', 'across all projects, not just this workspace')
+    .option('--json', 'machine-readable output')
+    .action(async (opts, cmd) =>
+      exit(
+        await envGcCommand({
+          ...globalOpts(cmd.parent),
+          olderThan: opts.olderThan,
+          idle: opts.idle,
+          all: opts.all,
+          json: opts.json,
+        }),
+      ),
+    );
 
   await program.parseAsync(process.argv);
 }

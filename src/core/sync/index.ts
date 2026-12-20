@@ -4,6 +4,7 @@ import { EnvbeamError } from '../util/errors.js';
 import type { SyncTarget } from './types.js';
 import { LocalFolderTarget } from './localFolder.js';
 import { S3Target } from './s3.js';
+import { R2Target } from './r2.js';
 
 export * from './types.js';
 export {
@@ -25,6 +26,8 @@ export function createSyncTarget(cfg: SyncConfig, identity?: ResolvedIdentity): 
       return new LocalFolderTarget(cfg, 'syncthing');
     case 's3':
       return new S3Target(cfg, identity?.profile);
+    case 'r2':
+      return new R2Target(cfg, identity?.profile);
     default:
       throw new EnvbeamError(`Unknown sync target: ${String(cfg.target)}`, { exitCode: 2 });
   }
@@ -32,5 +35,6 @@ export function createSyncTarget(cfg: SyncConfig, identity?: ResolvedIdentity): 
 
 /** External tools a sync target needs (for doctor). */
 export function syncTargetTools(cfg: SyncConfig): string[] {
-  return cfg.target === 's3' ? ['aws'] : [];
+  // Both s3 and r2 use the AWS CLI as their S3-compatible client.
+  return cfg.target === 's3' || cfg.target === 'r2' ? ['aws'] : [];
 }
